@@ -51,8 +51,8 @@ const withCondition = (where: Where, extra: Where): Where => {
   return { ...where, AND: [...and, extra] };
 };
 
-// SQLite has no NULLS LAST and Prisma's `nulls` option is unsupported there,
-// so valued rows page first and the list continues into the blank ones.
+// Valued rows page first and the list continues into the blank ones. Prisma
+// has no nulls option on relation sorts, and Match's blanks include scores.
 export async function findManySorted(
   model: ListSortDelegate,
   query: { where: Where; skip: number; take: number; select?: unknown },

@@ -1,4 +1,5 @@
 "use server";
+import { UNANALYZED_MATCH_FILTER } from "@/lib/ai/jobMatch/matchResult";
 import prisma from "@/lib/db";
 import { handleError } from "@/lib/utils";
 import {
@@ -12,7 +13,7 @@ import type { SortState } from "@/models/sort.model";
 import { findManySorted, planListSort, SortFieldSpec } from "@/lib/listSort";
 import { APP_CONSTANTS } from "@/lib/constants";
 import { requireUser } from "../shared";
-import { hideUnanalyzedScore, UNANALYZED_MATCH_MARKER } from "./shared";
+import { hideUnanalyzedScore } from "./shared";
 import { STAGE_DETAIL_INCLUDE } from "../jobStage/shared";
 
 const JOB_LIST_SELECT = {
@@ -64,7 +65,9 @@ const JOB_DETAILS_INCLUDE = {
     },
   },
   CoverLetter: true,
-  tags: true,
+  tags: {
+    orderBy: [{ label: "asc" as const }, { id: "asc" as const }],
+  },
   contactLinks: {
     include: {
       Role: true,
@@ -155,19 +158,19 @@ const buildJobsWhereClause = (userId: string, filters: JobsListFilters) => {
   if (search) {
     const searchConditions: Record<string, any>[] = [];
     if (!titleValue) {
-      searchConditions.push({ JobTitle: { label: { contains: search } } });
+      searchConditions.push({ JobTitle: { label: { contains: search, mode: "insensitive" } } });
     }
     if (!companyValue) {
-      searchConditions.push({ Company: { label: { contains: search } } });
+      searchConditions.push({ Company: { label: { contains: search, mode: "insensitive" } } });
     }
     if (!locationValue) {
-      searchConditions.push({ Location: { label: { contains: search } } });
+      searchConditions.push({ Location: { label: { contains: search, mode: "insensitive" } } });
     }
     if (!sourceValue) {
-      searchConditions.push({ JobSource: { label: { contains: search } } });
+      searchConditions.push({ JobSource: { label: { contains: search, mode: "insensitive" } } });
     }
     searchConditions.push(
-      { description: { contains: search } },
+      { description: { contains: search, mode: "insensitive" } },
     );
     whereClause.OR = searchConditions;
   }
@@ -209,13 +212,13 @@ const JOB_SORT_SPECS: Record<JobSortField, SortFieldSpec> = {
         matchScore: { not: null },
         OR: [
           { matchData: null },
-          { NOT: { matchData: { contains: UNANALYZED_MATCH_MARKER } } },
+          { NOT: UNANALYZED_MATCH_FILTER },
         ],
       },
       noValue: {
         OR: [
           { matchScore: null },
-          { matchData: { contains: UNANALYZED_MATCH_MARKER } },
+          UNANALYZED_MATCH_FILTER,
         ],
       },
     },
@@ -322,7 +325,7 @@ export async function* getJobsIterator(filter?: string, pageSize = 200) {
       select: JOB_EXPORT_SELECT,
       skip,
       take: pageSize,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
 
     if (!chunk.length) {

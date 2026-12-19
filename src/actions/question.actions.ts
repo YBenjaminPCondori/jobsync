@@ -2,7 +2,7 @@
 import prisma from "@/lib/db";
 import { handleError } from "@/lib/utils";
 import { AddQuestionFormSchema } from "@/models/addQuestionForm.schema";
-import { requireUser } from "./shared";
+import { assertTagsOwned, requireUser } from "./shared";
 import { APP_CONSTANTS } from "@/lib/constants";
 import { z } from "zod";
 
@@ -37,24 +37,33 @@ export const getQuestionsList = async (
 
     if (search) {
       whereClause.OR = [
-        { question: { contains: search } },
-        { answer: { contains: search } },
+        { question: { contains: search, mode: "insensitive" } },
+        { answer: { contains: search, mode: "insensitive" } },
       ];
     }
 
-    const [data, total] = await Promise.all([
+    const [questions, total] = await Promise.all([
       prisma.question.findMany({
         where: whereClause,
         include: {
-          tags: true,
+          tags: { orderBy: [{ label: "asc" }, { id: "asc" }] },
+          _count: {
+            select: {
+              prepLinks: { where: { asked: true, Stage: { Job: { userId: user.id } } } },
+            },
+          },
         },
-        orderBy: [{ createdAt: "desc" }],
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         skip: offset,
         take: limit,
       }),
       prisma.question.count({ where: whereClause }),
     ]);
 
+    const data = questions.map(({ _count, ...question }) => ({
+      ...question,
+      askedCount: _count.prepLinks,
+    }));
     return { success: true, data, total };
   } catch (error) {
     return handleError(error, "Failed to fetch questions list.");
@@ -125,6 +134,7 @@ export const createQuestion = async (
     const user = await requireUser();
 
     const validatedData = AddQuestionFormSchema.parse(data);
+    await assertTagsOwned(validatedData.tagIds ?? [], user.id);
 
     const question = await prisma.question.create({
       data: {
@@ -153,6 +163,7 @@ export const updateQuestion = async (
     if (!data.id) throw new Error("Question ID is required for update");
 
     const validatedData = AddQuestionFormSchema.parse(data);
+    await assertTagsOwned(validatedData.tagIds ?? [], user.id);
 
     const question = await prisma.question.update({
       where: { id: data.id, createdBy: user.id },

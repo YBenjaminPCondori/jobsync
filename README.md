@@ -19,7 +19,7 @@
 
 Track every application, get AI resume reviews and job matches, and discover new openings automatically — **free, open source, and your data never leaves your server.**
 
-🔒 Self-hosted · 🤖 Local AI via Ollama or any cloud provider · 🔌 MCP server for Claude Desktop, Hermes, etc
+🔒 Self-hosted · 🤖 Local AI via Ollama, any OpenAI-compatible server or any cloud provider · 🔌 MCP server for Claude Desktop, Hermes, etc
 
 ![AI Job Match](./screenshots/jobsync-ai-jobmatch.gif)
 
@@ -32,7 +32,7 @@ Track every application, get AI resume reviews and job matches, and discover new
 - **One place for your whole search:** applications, resumes, contacts, interviews, tasks and AI help in a single source of truth, instead of scattered spreadsheets, notes and tabs.
 - **Free forever:** no subscription and no paywalled tiers.
 - **Private:** self-hosted, so your resumes and applications stay on your own server.
-- **Local AI, no API costs:** run models on your own machine with Ollama, or bring a cloud provider key.
+- **Local AI, no API costs:** run models on your own machine with Ollama or any OpenAI-compatible server such as oMLX, LM Studio or llama.cpp, or bring a cloud provider key.
 
 ## Key Features
 
@@ -44,12 +44,17 @@ Track every application, get AI resume reviews and job matches, and discover new
 - **Resume Management:** Store resumes, export them as PDFs, and import existing PDF or Word files with AI.
 - **Automated Job Discovery:** Schedule searches over company job boards and AI-match each listing to your resume. [Details](#automated-job-discovery)
 - **Task & Activity Management:** Track tasks and time your activities. [Tasks](https://github.com/Gsync/jobsync/wiki/Tasks) · [Activities](https://github.com/Gsync/jobsync/wiki/Activities)
+- **Job Timeline:** Record each stage of a job's hiring process — when it happened, who interviewed you and which questions they asked. [Details](https://github.com/Gsync/jobsync/wiki/Timeline)
+- **Interviews:** One list of every interview round across all your jobs, upcoming and past, with its interviewers, prep questions and outcome. [Details](https://github.com/Gsync/jobsync/wiki/Interviews)
 - **Contacts:** Keep recruiters, interviewers and references, linked to the jobs they touched. [Details](https://github.com/Gsync/jobsync/wiki/Contacts)
 - **Company Pages:** One page per company with its jobs, people and links, plus a watchlist. [Details](https://github.com/Gsync/jobsync/wiki/Companies)
 - **Question Bank:** Build a library of interview questions and answers, tagged by skill.
-- **Data Backup & Restore:** Export everything as one zip, import it anywhere, and undo an import. [Details](https://github.com/Gsync/jobsync/wiki/Data-Backup)
+- **Data Backup & Restore:** Export everything as one zip, import it anywhere, and undo an import. [Details](https://github.com/Gsync/jobsync/wiki/Backup)
 - **AI Assistant:** A docked chat that reviews resumes, scores job matches, writes cover letters and adds jobs you paste in. [Details](#ai-assistant-in-app-chat)
+- **AI Usage:** See tokens, response times and failures for every AI call, by provider, model and feature. [Details](https://github.com/Gsync/jobsync/wiki/Getting-Started)
 - **AI Agent Integration (MCP):** Add jobs and questions from Claude Desktop and other agents. [Details](#mcp-server-ai-agent-integration)
+- **REST API:** Add jobs from your own scripts with an access token. [Details](https://github.com/Gsync/jobsync/wiki/Api)
+- **Browser Extension:** Save the job posting you are viewing to your JobSync in one click. [Install](https://chromewebstore.google.com/detail/jobsync/ljdcjfppmgcgibojminkifofeeolhpmp) · [Details](#browser-extension)
 
 ## Quick Start
 
@@ -69,7 +74,7 @@ API keys for AI providers can be configured in **Settings** after signing in.
 
 ### Configuration (Optional)
 
-Environment variables can be set in `docker-compose.yml`:
+Environment variables are set in a `.env` file beside `docker-compose.yml` (copy `.env.example`). Do not edit `docker-compose.yml` itself — updates replace it.
 
 | Variable | Description |
 |---|---|
@@ -77,9 +82,12 @@ Environment variables can be set in `docker-compose.yml`:
 | `AUTH_SECRET` | Auto-generated if not set. To set manually: `openssl rand -base64 32` |
 | `ENCRYPTION_KEY` | Encrypts the API keys you save in Settings. **Set your own** (`openssl rand -base64 32`) before adding any keys, and never change it afterwards — a new value makes every stored API key unrecoverable. |
 | `NEXTAUTH_URL` | The address you open JobSync at. Defaults to `http://localhost:3737`; on a homelab server, use the server's IP or hostname. |
-| `MCP_ENABLED` | Set to `false` to turn off the [MCP server](#mcp-server-ai-agent-integration). Enabled by default in `docker-compose.yml`. |
+| `MCP_ENABLED` | Set to `false` to turn off the [MCP server](#mcp-server-ai-agent-integration). Enabled by default. |
+| `DATABASE_URL` | Leave unset to use the bundled Postgres. To use your own, set it to your server's address and also set `BUNDLED_DB=0`; without it an unused bundled database container still starts. The bundled image includes the `pgvector` extension, which an upcoming release uses for knowledge base and resume embeddings; your own server will need it then too. `sslmode=require` verifies the server's certificate; for a self-signed one, use `?uselibpqcompat=true&sslmode=require`. See [Upgrading to Postgres](https://github.com/Gsync/jobsync/wiki/Upgrading-To-Postgres). |
 
 ### Updating
+
+**Upgrading from a SQLite release?** Read [Upgrading to Postgres](https://github.com/Gsync/jobsync/wiki/Upgrading-To-Postgres) first — the upgrade is one-way, and a SQLite instance must run release 1.2.0 once to import its data before moving to a newer release.
 
 From the project directory, run the deploy script to pull the latest image and restart:
 
@@ -128,7 +136,7 @@ Import an existing resume from a PDF or Word (.docx) file. AI extracts structure
 
 Set up automations that search for new jobs on a schedule and AI-match them against your resume, so relevant openings come to you.
 
-- **Greenhouse** — track specific companies by name from a built-in directory (or by pasting a board URL). Each run pulls every published role from those companies' Greenhouse boards, ranks them against your target titles, skills, and resume with a fast local relevance score, and runs the AI match on only the top candidates to keep costs bounded. No API key required.
+- **Greenhouse** — track specific companies by name from a built-in directory of 2,400+ companies (or by pasting a board URL). Each run pulls every published role from those companies' Greenhouse boards, ranks them against your target titles, skills, and resume with a fast local relevance score, and runs the AI match on only the top candidates to keep costs bounded. No API key required.
 
 - **Lever** — same company-tracking workflow as Greenhouse, backed by a built-in directory of 1,160+ companies (or paste a board URL). Automatically resolves the right regional API (`lever.co` or `eu.lever.co`) per company and carries full remote/hybrid/onsite signal from the listing. No API key required.
 
@@ -153,7 +161,7 @@ When you add a job with a substantial description and you've set a **default res
 
 #### 1. Generate a token
 
-1. Sign in to JobSync and go to **Settings > MCP Access**.
+1. Sign in to JobSync and go to **Settings > Access Tokens**.
 2. Click **Generate**, give it a name (e.g. the client you'll connect, like "Claude Desktop"), and pick an expiry.
 3. Copy the token and config snippets shown — the full token is only displayed once.
 
@@ -209,9 +217,17 @@ Clients that support `streamable-http` natively can connect directly without `mc
 > **Self-hosting on a home network?** If your JobSync URL is a plain `http://` LAN address (not `localhost` or HTTPS), add `--allow-http` to the `mcp-remote` args — it refuses non-HTTPS URLs by default. The Settings page adds this flag automatically when it detects a non-localhost HTTP URL.
 
 
+### Browser Extension
+
+Save the job posting you are viewing to your own JobSync in one click. The extension fills a side panel from the page (title, company, location, salary and description); check it and click **Save**. It talks only to your JobSync address and reads a page only when you click its icon.
+
+![JobSync browser extension](./screenshots/chrome-ext-screenshot-1280x800.png?raw=true "JobSync browser extension")
+
+[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/jobsync/ljdcjfppmgcgibojminkifofeeolhpmp), then connect it with an access token from **Settings → Access Tokens**. Setup and troubleshooting: [Browser Extension wiki page](https://github.com/Gsync/jobsync/wiki/Browser-Extension).
+
 ## Help
 
-In-app usage guides — getting started, jobs, automations, and MCP access — live in the [GitHub Wiki](https://github.com/Gsync/jobsync/wiki).
+Usage guides for every feature — from getting started and tracking jobs to interviews, automations, backups, MCP access, the browser extension and upgrading to Postgres — live in the [GitHub Wiki](https://github.com/Gsync/jobsync/wiki).
 
 ## Contributing
 
@@ -226,7 +242,7 @@ We welcome contributions! Please read our [Contributing Guidelines](./CONTRIBUTI
 - <a href="https://github.com/tailwindlabs/tailwindcss">Tailwind</a>
 - <a href="https://github.com/ueberdosis/tiptap">Tiptap</a>
 - <a href="https://github.com/plouc/nivo">Nivo</a>
-- <a href="https://github.com/sqlite/sqlite">Sqlite</a>
+- <a href="https://github.com/postgres/postgres">Postgres</a>
 - <a href="https://github.com/vercel/ai">Vercel AI-SDK</a>
 - <a href="https://github.com/ollama/ollama">Ollama</a>
 
@@ -236,7 +252,7 @@ API keys for all cloud providers can be configured in **Settings > AI Settings**
 
 > **Note:** Selected models must support **structured output** and **tool calling** for AI features to work correctly — the AI Assistant panel works by calling tools, so a model without tool support will reply with text instead of doing anything.
 
-**Known-good models.** The AI Assistant has been tested end to end with `qwen3.5:9b` on Ollama (fully local), `deepseek-v4-flash`, and OpenAI `gpt-4.1`. Other tool-calling models should work, but these are the ones exercised against the full set of assistant features.
+**Known-good models.** The AI Assistant has been tested end to end with `qwen3.5:9b` on Ollama (fully local), `deepseek-v4-flash`, and OpenAI `gpt-6`. Other tool-calling models should work, but these are the ones exercised against the full set of assistant features.
 
 <details>
 <summary><strong>Ollama (Local)</strong></summary>
@@ -290,6 +306,18 @@ Access a wide range of AI models from multiple providers through a single API.
 
 </details>
 
+<details>
+<summary><strong>OpenAI-Compatible (Local)</strong></summary>
+
+Connect LM Studio, oMLX, llama.cpp, vLLM or any other server that speaks the OpenAI API.
+
+- Save the server's base URL under **Settings > API Keys > OpenAI-compatible** (from Docker, use `http://host.docker.internal:<port>`)
+- If the server requires a key, set `OPENAI_COMPATIBLE_API_KEY` alongside its matching base URL
+- Select **OpenAI-compatible** as the provider and choose a model; load it with at least 16k context for chat
+- Details: [Getting Started](https://github.com/Gsync/jobsync/wiki/Getting-Started)
+
+</details>
+
 ### Note
 
 - If you are updating from an old version and already logged in, please try logging out and login again.
@@ -299,4 +327,3 @@ Access a wide range of AI models from multiple providers through a single API.
 If JobSync has been helpful in your job search, consider giving it a star on GitHub! It helps others discover the project and motivates continued development.
 
 Every star means a lot — thank you for your support!
-

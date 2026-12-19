@@ -1,3 +1,4 @@
+import { AGENT_CHAT_RESUME_MAX_CHARS } from "@/models/agent.model";
 import {
   LayoutDashboard,
   SquareCheckBig,
@@ -24,6 +25,10 @@ export const APP_CONSTANTS = {
   MAX_QUESTION_LENGTH: 500,
   MIN_QUESTION_ANSWER_LENGTH: 10,
   MAX_QUESTION_ANSWER_LENGTH: 5000,
+  // Trigram Jaccard floor; a real rewording measured 0.28
+  QUESTION_SIMILARITY_FLOOR: 0.25,
+  QUESTION_CANDIDATE_LIMIT: 3,
+  MAX_QUESTIONS_PER_CALL: 20,
   MAX_SKILL_CATEGORIES: 8,
   MAX_SKILLS_PER_CATEGORY: 20,
   MIN_RESUME_SECTIONS_FOR_SELECTION: 2,
@@ -83,7 +88,7 @@ export const APP_CONSTANTS = {
   // Resume review generation timeout. The review is a full markdown analysis
   // (scores line plus several sections), so a local model can take minutes;
   // too low cuts the stream mid-review.
-  AI_RESUME_REVIEW_TIMEOUT_MS: 180_000,
+  AI_RESUME_REVIEW_TIMEOUT_MS: 240_000,
 
   // Job match generation timeout. Like the review, the match is a markdown
   // analysis (scores line plus several sections) over a resume and a JD, so a
@@ -144,7 +149,10 @@ export const APP_CONSTANTS = {
   ASHBY_FETCH_CONCURRENCY: 5,
 
   // MCP server settings
-  MCP_DUPLICATE_WINDOW_DAYS: 30,
+  MCP_DUPLICATE_WINDOW_DAYS: 60,
+  MCP_FIND_JOB_MAX_MATCHES: 20,
+  MCP_LIST_JOBS_DEFAULT_LIMIT: 50,
+  MCP_LIST_JOBS_MAX_LIMIT: 100,
   MCP_TOKEN_EXPIRY_PRESETS: [30, 90, 365] as const,
   MCP_TOKEN_EXPIRY_DEFAULT_DAYS: 90,
   MCP_TOKEN_MAX_PER_USER: 10,
@@ -184,12 +192,9 @@ export const APP_CONSTANTS = {
   // precisely wrong rather than approximately right.
   AGENT_CHAT_CHARS_PER_TOKEN: 4,
   // Must clear one nested generation plus the thinking steps around it: two
-  // 15-30s think steps plus a 180s review is ~242s, which the old 240s cut off
-  // after the user had watched the whole review stream in.
-  AGENT_CHAT_TIMEOUT_MS: 300_000,
-  // Deliberately not AI_OLLAMA_NUM_CTX: a chat turn carries a system prompt,
-  // tool schemas, a paste head and history. Raising the shared value would
-  // change review/match latency.
+  // 15-30s think steps plus a 240s review is ~300s, so 360s leaves a margin.
+  AGENT_CHAT_TIMEOUT_MS: 360_000,
+  // The chat loop and its nested tools share a context size to avoid reloads.
   AGENT_CHAT_NUM_CTX: 16384,
   // Below this a paste stays inline text and no chip is made, so add_job
   // never receives it as pastedText. 1500 sat above a real Indeed posting
@@ -209,7 +214,7 @@ export const APP_CONSTANTS = {
   // Ceiling on the resume text a get_resume result carries. A preprocessed
   // resume runs 3-6k chars; this is headroom, not a normal-case trim. It
   // rides in the model window on every later turn, so it is bounded.
-  AGENT_CHAT_RESUME_MAX_CHARS: 12_000,
+  AGENT_CHAT_RESUME_MAX_CHARS,
   // No fallback model constant, deliberately. An unset settings.ai.model is
   // a pre-stream 503 pointing at Settings, not a silently substituted model
   // the user never chose.
@@ -245,8 +250,8 @@ export const APP_CONSTANTS = {
   BACKUP_MAX_UNCOMPRESSED_BYTES: 100 * 1024 * 1024,
   BACKUP_MAX_ENTRIES: 5000,
   // Pre-import snapshots retained per user. The count alone does not bound
-  // disk — nothing caps one snapshot's size — and these live on the same
-  // volume as the SQLite database, so prune on total bytes as well.
+  // disk — nothing caps one snapshot's size — and these live on the /data
+  // bind mount, alongside uploaded resumes, so prune on total bytes as well.
   BACKUP_SNAPSHOT_KEEP: 5,
   BACKUP_SNAPSHOT_MAX_TOTAL_BYTES: 250 * 1024 * 1024,
 
@@ -440,6 +445,7 @@ export const NOTIFICATION_CONSTANTS = {
   RETENTION_DAYS: 30,
   POPOVER_LIMIT: 20,
   PAGE_SIZE: 50,
+  PASSIVE_REFRESH_THROTTLE_MS: 5000,
 } as const;
 
 export const AI_USAGE_CONSTANTS = {
@@ -460,4 +466,26 @@ export const DAILY_GOALS = {
   HOURS_MAX: 24,
   // Months browsable before the current one
   MONTHS_BACK: 11,
+} as const;
+
+// AI rate limiting
+export const RATE_LIMITS = {
+  /** Time window for rate limiting in milliseconds */
+  WINDOW_MS: 60 * 1000, // 1 minute
+  /** Maximum requests per user per window */
+  MAX_REQUESTS: 5,
+  /** Maximum chat requests per user per window. A conversational surface
+   *  spends several requests per exchange (each approval response is its own
+   *  POST), so it cannot share the 5/min analysis budget. */
+  CHAT_MAX_REQUESTS: 30,
+  /** Maximum entries in rate limit store before cleanup */
+  STORE_CLEANUP_THRESHOLD: 1000,
+} as const;
+
+// AI temperatures
+export const TEMPERATURES = {
+  /** Temperature for analysis agents (low for consistency) */
+  ANALYSIS: 0.1,
+  /** Temperature for feedback agents (slightly higher for creativity) */
+  FEEDBACK: 0.3,
 } as const;

@@ -7,13 +7,12 @@ import path from "path";
 import fs from "fs";
 import { getModel } from "@/lib/ai/providers";
 import { checkRateLimit } from "@/lib/ai/rate-limiter";
-import { TEMPERATURES } from "@/lib/ai/config";
 import { preprocessText } from "@/lib/ai";
 import { extractText } from "@/lib/ai/import/extract-text";
 import { ResumeImportSchema } from "@/models/resumeImport.schema";
 import { AiModel } from "@/models/ai.model";
 import prisma from "@/lib/db";
-import { APP_CONSTANTS } from "@/lib/constants";
+import { APP_CONSTANTS, TEMPERATURES } from "@/lib/constants";
 import { isResumeFilePath } from "@/lib/resumeFiles";
 import {
   RESUME_IMPORT_SYSTEM_PROMPT,
@@ -170,23 +169,24 @@ export const POST = async (req: NextRequest) => {
       streamText({
         model,
         output: Output.object({ schema: ResumeImportSchema }),
-        system: RESUME_IMPORT_SYSTEM_PROMPT,
+        instructions: RESUME_IMPORT_SYSTEM_PROMPT,
         prompt: buildResumeImportPrompt(preprocessResult.data.normalizedText),
         temperature: TEMPERATURES.ANALYSIS,
         abortSignal: controller.signal,
         providerOptions: {
           ollama: { options: { num_ctx: APP_CONSTANTS.AI_OLLAMA_NUM_CTX } },
-          // OpenAI (and OpenRouter, same factory) default to strict
+          // OpenAI, OpenRouter and OpenAI-compatible default to strict
           // json_schema, which rejects any object whose `required` omits a key
           // — this schema is optional-by-design throughout. Non-strict passes
           // it as guidance.
           openai: { strictJsonSchema: false },
+          openaiCompatible: { strictJsonSchema: false, chat_template_kwargs: { enable_thinking: false } },
         },
-        onFinish: ({ totalUsage, finishReason }) => {
+        onEnd: ({ usage, finishReason }) => {
           clearTimeout(timer);
-          void importUsage.finish({ usage: totalUsage, finishReason });
+          void importUsage.finish({ usage, finishReason });
           importSpan.end(
-            genAiResponseAttrs({ usage: totalUsage, finishReason }),
+            genAiResponseAttrs({ usage, finishReason }),
           );
         },
         onError: ({ error }) => {
@@ -200,6 +200,12 @@ export const POST = async (req: NextRequest) => {
         onAbort: () => {
           clearTimeout(timer);
           void importUsage.finish({ abortedBy: controller.signal });
+          // An abort ends the stream without an error, so name the deadline.
+          if (controller.signal.reason?.name === "TimeoutError") {
+            streamErrorMessage = `AI request timed out after ${APP_CONSTANTS.AI_RESUME_IMPORT_TIMEOUT_MS / 1000} seconds. Please try again.`;
+            importSpan.setError(controller.signal.reason);
+          }
+          importSpan.end();
         },
       }),
     );
@@ -251,15 +257,6 @@ export const POST = async (req: NextRequest) => {
       },
     });
   } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") {
-      return NextResponse.json(
-        {
-          error: `AI request timed out after ${APP_CONSTANTS.AI_RESUME_IMPORT_TIMEOUT_MS / 1000} seconds. Please try again.`,
-        },
-        { status: 504 },
-      );
-    }
-
     const message =
       error instanceof Error ? error.message : "AI request failed";
 
